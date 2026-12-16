@@ -1,0 +1,14 @@
+# Automatic HTTPS reverse proxy for WebAuthn (Touch ID / Passkey requires HTTPS on non-localhost domains).
+# For public domains with DNS pointed at this server, Caddy automatically provisions Let's Encrypt TLS.
+# For corporate intranets without public DNS, uncomment `tls internal` below.
+
+{$GATE_DOMAIN:localhost} {
+	# tls internal
+
+	encode zstd gzip
+
+	reverse_proxy hy-agent-gate:8787 {
+		# Disable response buffering so LLM SSE streaming & console SSE events flush immediately
+		flush_interval -1
+	}
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@hy-agent-gate/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Zero-dependency CLI & stdio MCP bridge for hy-agent-gate (works in Claude Projects, Codex Cloud, Docker, E2B, Daytona)",
+  "bin": {
+    "hy-agent-gate": "./bin/hy-agent-gate.mjs"
+  },
+  "scripts": {
+    "build": "node --check bin/hy-agent-gate.mjs",
+    "typecheck": "node --check bin/hy-agent-gate.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

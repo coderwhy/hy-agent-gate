@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.local
+data/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store
+coverage/
+bun.lock
+

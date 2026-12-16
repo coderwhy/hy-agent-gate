@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hy_agent_gate
+      POSTGRES_USER: hy_agent_gate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hy_agent_gate -d hy_agent_gate"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hy-agent-gate:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "8787"
+      HOST: "0.0.0.0"
+      DATA_DIR: "/app/data"
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL e.g. https://gate.example.com}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-}
+      WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-}
+      WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-hy-agent-gate}
+      DATABASE_URL: postgres://hy_agent_gate:${POSTGRES_PASSWORD}@postgres:5432/hy_agent_gate
+      MASTER_KEY: ${MASTER_KEY:?Generate a 32+ byte random hex string for MASTER_KEY}
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:?Set a strong ADMIN_BOOTSTRAP_TOKEN}
+      ALLOW_ADMIN_TOKEN_APPROVAL: ${ALLOW_ADMIN_TOKEN_APPROVAL:-false}
+      # Optional corporate proxy for overseas model APIs (domestic CN providers bypass automatically)
+      UPSTREAM_HTTPS_PROXY: ${UPSTREAM_HTTPS_PROXY:-}
+      NO_PROXY_PROVIDERS: ${NO_PROXY_PROVIDERS:-deepseek,dashscope,ark,moonshot,zhipu}
+      # Optional initial upstream API keys seeded encrypted into PostgreSQL on first boot:
+      SEED_SECRET_OPENAI: ${SEED_SECRET_OPENAI:-}
+      SEED_SECRET_ANTHROPIC: ${SEED_SECRET_ANTHROPIC:-}
+      SEED_SECRET_DEEPSEEK: ${SEED_SECRET_DEEPSEEK:-}
+      SEED_SECRET_DASHSCOPE: ${SEED_SECRET_DASHSCOPE:-}
+      SEED_SECRET_CLOUDFLARE: ${SEED_SECRET_CLOUDFLARE:-}
+    volumes:
+      - gate_data:/app/data
+    expose:
+      - "8787"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - hy-agent-gate
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      GATE_DOMAIN: ${GATE_DOMAIN:?Set GATE_DOMAIN e.g. gate.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pg_data:
+  gate_data:
+  caddy_data:
+  caddy_config:

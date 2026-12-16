@@ -1,0 +1,25 @@
+{
+  "name": "hy-agent-gate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted zero-trust secret proxy and WebAuthn Passkey approval gateway for cloud coding agents",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run build -w @hy-agent-gate/core && npm run build -w @hy-agent-gate/server && npm run build -w @hy-agent-gate/web && npm run build -w @hy-agent-gate/cli",
+    "typecheck": "npm run typecheck -w @hy-agent-gate/core && npm run typecheck -w @hy-agent-gate/server && npm run typecheck -w @hy-agent-gate/web && npm run typecheck -w @hy-agent-gate/cli",
+    "test": "npm run test -w @hy-agent-gate/core && npm run test -w @hy-agent-gate/server && npm run test -w @hy-agent-gate/cli",
+    "dev": "npm run dev -w @hy-agent-gate/server",
+    "start": "node packages/server/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
