@@ -4,6 +4,16 @@
 
 > 你的云端编程代理（Claude Projects、Codex Cloud、Cursor Cloud、Gemini CLI、OpenHands、Docker / E2B / Daytona 沙箱）永远拿不到真实 API Key；它们只能申请**短期有效、带美元预算上限**的 Grant Token，由你在电脑浏览器通过 **Mac Touch ID / Windows Hello / 1Password Passkey** 逐条批准，真实密钥仅在网关代理层注入。
 
+### 🎮 在线交互式 Playground（无需 `docker compose`，打开网页 30 秒体验）
+
+👉 **[https://coderwhy.github.io/hy-agent-gate/](https://coderwhy.github.io/hy-agent-gate/)**
+
+纯前端浏览器运行（真实 Web Crypto 签名 + 支持触发本机 Touch ID / Passkey），无需启动任何服务器即可完整体验：**云端 Agent 申领 Grant → 飞书/企微/钉钉/Slack 审批卡片 → Touch ID 精确意图签批 → 模拟 Agent 死循环触发 `HTTP 402` 硬预算熔断与 Fail-Closed `503` 保护**。
+
+![传统密钥裸奔 vs hy-agent-gate 零信任对比](./docs/assets/diagram_1_pain_vs_solution.png)
+
+![hy-agent-gate 零信任审批与代理完整流程图](./docs/assets/diagram_2_approval_flow.png)
+
 ---
 
 ## 核心特性（专为企业私有化与国内网络优化）
@@ -22,6 +32,8 @@
 ---
 
 ## 一分钟部署（单台云服务器）
+
+![个人与企业团队三种接入模式与风险分群治理全景图](./docs/assets/diagram_3_enterprise_rollout.png)
 
 ```bash
 git clone https://github.com/coderwhy/hy-agent-gate.git

@@ -4,7 +4,11 @@
 
 > Your cloud coding agents (Claude Projects, Codex Cloud, Cursor Cloud, Gemini CLI, OpenHands, Docker / E2B / Daytona sandboxes) ask for short-lived, budget-capped tokens. You approve on your desktop with **Mac Touch ID / Windows Hello / 1Password Passkey**. **Real API keys never enter any sandbox.**
 
-[English](./README.md) · [简体中文](./README.zh-CN.md)
+[English](./README.md) · [简体中文](./README.zh-CN.md) · **[Interactive Online Playground (No Docker Required) →](https://coderwhy.github.io/hy-agent-gate/)**
+
+> **Try it in 30 seconds in your browser:** Open the **[Live Interactive Playground](https://coderwhy.github.io/hy-agent-gate/)** to experience the full flow — Cloud Agent requests a Grant → Feishu / WeCom / DingTalk / Slack approval card → Real browser Touch ID / Passkey intent signing → Live proxy pipeline & `HTTP 402` budget circuit breaker — with zero server setup!
+
+![Why hy-agent-gate: Traditional Plaintext Keys vs Zero-Trust Gateway](./docs/assets/diagram_1_pain_vs_solution.png)
 
 ---
 
@@ -29,22 +33,9 @@ When you move software development into cloud coding environments, putting long-
 
 ## Architecture
 
-```text
-  Cloud Agent (Claude Projects / Codex Cloud / Docker / E2B / Daytona)
-         │  (1) Request grant via MCP (/mcp) or CLI
-         ▼
-  ┌─────────────────── hy-agent-gate (Single Server / Docker Compose) ───────────────────┐
-  │  Issuer & WebAuthn ──► Desktop Web Console (SSE + Mac Touch ID / Passkey)         │
-  │         │                                                                          │
-  │         ▼ issues short-lived Ed25519 Grant Token (ag_..., TTL + $ cap)             │
-  │  Reverse Proxy (/proxy/:provider/*)                                                │
-  │    1. Offline Ed25519 verify  2. Fail-Closed revocation  3. Read/Write scope check │
-  │    4. Hard USD budget cap     5. Strip grant token & inject AES-GCM real secret    │
-  │    6. Zero-lag SSE streaming + token/USD audit log                                 │
-  └───────────────────────────────┬────────────────────────────────────────────────────┘
-                                  ▼ (Real API key — optionally via corporate HTTPS_PROXY)
-             OpenAI / Anthropic / DeepSeek / Qwen / Cloudflare / GitHub / Custom
-```
+![hy-agent-gate End-to-End Zero-Trust Approval & Proxy Workflow](./docs/assets/diagram_2_approval_flow.png)
+
+![Solo Developer to Enterprise Team Deployment & Risk Routing](./docs/assets/diagram_3_enterprise_rollout.png)
 
 ---
 

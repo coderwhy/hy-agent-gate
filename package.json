@@ -11,10 +11,11 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "build": "npm run build -w @hy-agent-gate/core && npm run build -w @hy-agent-gate/server && npm run build -w @hy-agent-gate/web && npm run build -w @hy-agent-gate/cli",
-    "typecheck": "npm run typecheck -w @hy-agent-gate/core && npm run typecheck -w @hy-agent-gate/server && npm run typecheck -w @hy-agent-gate/web && npm run typecheck -w @hy-agent-gate/cli",
+    "build": "npm run build -w @hy-agent-gate/core && npm run build -w @hy-agent-gate/server && npm run build -w @hy-agent-gate/web && npm run build -w @hy-agent-gate/playground && npm run build -w @hy-agent-gate/cli",
+    "typecheck": "npm run typecheck -w @hy-agent-gate/core && npm run typecheck -w @hy-agent-gate/server && npm run typecheck -w @hy-agent-gate/web && npm run typecheck -w @hy-agent-gate/playground && npm run typecheck -w @hy-agent-gate/cli",
     "test": "npm run test -w @hy-agent-gate/core && npm run test -w @hy-agent-gate/server && npm run test -w @hy-agent-gate/cli",
     "dev": "npm run dev -w @hy-agent-gate/server",
+    "dev:playground": "npm run dev -w @hy-agent-gate/playground",
     "start": "node packages/server/dist/index.js"
   },
   "devDependencies": {

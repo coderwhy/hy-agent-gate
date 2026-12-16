@@ -7,6 +7,7 @@ COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/core/package.json ./packages/core/
 COPY packages/server/package.json ./packages/server/
 COPY packages/web/package.json ./packages/web/
+COPY packages/playground/package.json ./packages/playground/
 COPY packages/cli/package.json ./packages/cli/
 
 RUN pnpm install --no-frozen-lockfile
