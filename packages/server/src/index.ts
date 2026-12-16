@@ -4,6 +4,7 @@ import { createStorage } from "./storage/index.js";
 import { GateEventBus } from "./services/events.js";
 import { RevocationGuard } from "./services/revocation.js";
 import { SecretVaultService } from "./services/vault.js";
+import { NotificationDispatcher } from "./services/notifications.js";
 import { WebAuthnService } from "./auth/webauthn.js";
 import { AdminAuthService } from "./auth/admin.js";
 import { createApp } from "./app.js";
@@ -23,6 +24,10 @@ async function main() {
   const vault = new SecretVaultService(storage, config.masterKey);
   const seeded = await vault.seedFromEnv();
 
+  const notifications = new NotificationDispatcher(config, storage, events);
+  const seededChannels = await notifications.seedFromEnv();
+  notifications.start();
+
   const webauthn = new WebAuthnService(config, storage);
   const adminAuth = new AdminAuthService(config);
 
@@ -32,6 +37,7 @@ async function main() {
     events,
     revocation,
     vault,
+    notifications,
     webauthn,
     adminAuth,
   });
@@ -50,6 +56,9 @@ async function main() {
   if (seeded > 0) {
     console.log(`[hy-agent-gate] seeded ${seeded} upstream provider secret(s) from environment`);
   }
+  if (seededChannels > 0) {
+    console.log(`[hy-agent-gate] seeded ${seededChannels} IM notification channel(s) from environment`);
+  }
   const passkeys = await storage.listPasskeys();
   if (passkeys.length === 0) {
     console.log(`[hy-agent-gate] FIRST-RUN BOOTSTRAP TOKEN: ${config.adminBootstrapToken}`);
@@ -58,6 +67,7 @@ async function main() {
 
   const shutdown = async () => {
     console.log("\n[hy-agent-gate] shutting down gracefully...");
+    notifications.stop();
     revocation.stop();
     server.close();
     await storage.close();

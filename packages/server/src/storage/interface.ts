@@ -1,6 +1,7 @@
 import type {
   AuditLogRecord,
   GrantRecord,
+  NotificationChannelRecord,
   OidcPolicyRecord,
   PasskeyRecord,
   SecretRecord,
@@ -46,6 +47,12 @@ export interface StorageAdapter {
   upsertOidcPolicy(policy: OidcPolicyRecord): Promise<void>;
   listOidcPolicies(): Promise<OidcPolicyRecord[]>;
   deleteOidcPolicy(id: string): Promise<boolean>;
+
+  // IM Notification Channels (encrypted webhooks + optional signing secrets)
+  upsertNotificationChannel(channel: NotificationChannelRecord): Promise<void>;
+  getNotificationChannel(id: string): Promise<NotificationChannelRecord | null>;
+  listNotificationChannels(): Promise<NotificationChannelRecord[]>;
+  deleteNotificationChannel(id: string): Promise<boolean>;
 
   // Audit logs
   appendAuditLog(entry: AuditLogRecord): Promise<void>;

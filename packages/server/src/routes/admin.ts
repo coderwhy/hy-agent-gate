@@ -181,6 +181,82 @@ export function createAdminRoutes(deps: AppDeps): Hono {
     return c.json({ deleted });
   });
 
+  // Enterprise IM Notification Channels (Feishu / WeCom / DingTalk / Slack / Generic Webhook)
+  app.get("/notifications", async (c) => {
+    const auth = deps.adminAuth.authenticateRequest(c);
+    if (!auth) return c.json({ error: "unauthorized" }, 401);
+    const channels = await deps.notifications.listSummaries();
+    return c.json({ channels });
+  });
+
+  app.post("/notifications", async (c) => {
+    const auth = deps.adminAuth.authenticateRequest(c);
+    if (!auth) return c.json({ error: "unauthorized" }, 401);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      id?: string;
+      name?: string;
+      provider?: "feishu" | "wecom" | "dingtalk" | "slack" | "webhook";
+      webhookUrl?: string;
+      secret?: string | null;
+      events?: Array<"grant.created" | "grant.approved" | "grant.rejected" | "grant.revoked" | "env.revoked" | "proxy.budget_exceeded">;
+      minRiskLevel?: "low" | "medium" | "high";
+      enabled?: boolean;
+    };
+
+    const allowedProviders = new Set(["feishu", "wecom", "dingtalk", "slack", "webhook"]);
+    if (!body.name || !body.provider || !allowedProviders.has(body.provider) || !body.webhookUrl) {
+      return c.json({ error: "name, valid provider (feishu|wecom|dingtalk|slack|webhook), and webhookUrl are required" }, 400);
+    }
+
+    try {
+      const channel = await deps.notifications.upsertChannel({
+        id: body.id,
+        name: body.name,
+        provider: body.provider,
+        webhookUrl: body.webhookUrl,
+        secret: body.secret,
+        events: body.events,
+        minRiskLevel: body.minRiskLevel,
+        enabled: body.enabled,
+      });
+      await deps.storage.appendAuditLog({
+        id: generateId("aud"),
+        timestamp: new Date().toISOString(),
+        eventType: "notification.channel_saved",
+        actor: auth.owner,
+        grantId: null,
+        environmentId: null,
+        providerId: channel.provider,
+        statusCode: 201,
+        costUsd: null,
+        inputTokens: null,
+        outputTokens: null,
+        detail: { channelId: channel.id, name: channel.name, minRiskLevel: channel.minRiskLevel },
+      });
+      return c.json({ channel }, 201);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "invalid_channel" }, 400);
+    }
+  });
+
+  app.post("/notifications/:id/test", async (c) => {
+    const auth = deps.adminAuth.authenticateRequest(c);
+    if (!auth) return c.json({ error: "unauthorized" }, 401);
+    try {
+      const result = await deps.notifications.sendTest(c.req.param("id"));
+      return c.json({ result }, result.ok ? 200 : 502);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "test_failed" }, 404);
+    }
+  });
+
+  app.delete("/notifications/:id", async (c) => {
+    const auth = deps.adminAuth.authenticateRequest(c);
+    if (!auth) return c.json({ error: "unauthorized" }, 401);
+    const deleted = await deps.notifications.deleteChannel(c.req.param("id"));
+    return c.json({ deleted });
+  });
+
   // Audit logs & spend overview
   app.get("/audit", async (c) => {
     const auth = deps.adminAuth.authenticateRequest(c);

@@ -86,7 +86,19 @@ interface AuditLog {
   outputTokens: number | null;
 }
 
-type TabId = "grants" | "secrets" | "oidc" | "passkeys" | "audit" | "connect";
+interface NotificationChannel {
+  id: string;
+  name: string;
+  provider: "feishu" | "wecom" | "dingtalk" | "slack" | "webhook";
+  maskedWebhookUrl: string;
+  hasSecret: boolean;
+  events: string[];
+  minRiskLevel: "low" | "medium" | "high";
+  enabled: boolean;
+  updatedAt: string;
+}
+
+type TabId = "grants" | "secrets" | "notifications" | "oidc" | "passkeys" | "audit" | "connect";
 
 const state = {
   auth: null as AuthStatus | null,
@@ -94,6 +106,7 @@ const state = {
   grants: [] as Grant[],
   secrets: [] as SecretSummary[],
   builtinProviders: [] as BuiltinProvider[],
+  notifications: [] as NotificationChannel[],
   passkeys: [] as PasskeySummary[],
   oidcPolicies: [] as OidcPolicy[],
   auditLogs: [] as AuditLog[],
@@ -146,9 +159,10 @@ async function loadAll() {
     render();
     return;
   }
-  const [gRes, sRes, pRes, oRes, aRes] = await Promise.all([
+  const [gRes, sRes, nRes, pRes, oRes, aRes] = await Promise.all([
     api<{ grants: Grant[] }>("/v1/grants"),
     api<{ secrets: SecretSummary[]; builtinProviders: BuiltinProvider[] }>("/v1/admin/secrets"),
+    api<{ channels: NotificationChannel[] }>("/v1/admin/notifications"),
     api<{ passkeys: PasskeySummary[] }>("/v1/admin/passkeys"),
     api<{ policies: OidcPolicy[] }>("/v1/ci/policies"),
     api<{ logs: AuditLog[]; stats: typeof state.stats }>("/v1/admin/audit?limit=100"),
@@ -156,6 +170,7 @@ async function loadAll() {
   state.grants = gRes.grants;
   state.secrets = sRes.secrets;
   state.builtinProviders = sRes.builtinProviders;
+  state.notifications = nRes.channels;
   state.passkeys = pRes.passkeys;
   state.oidcPolicies = oRes.policies;
   state.auditLogs = aRes.logs;
@@ -325,7 +340,9 @@ function renderAuthScreen(): string {
 }
 
 function renderGrantsTab(): string {
-  const pending = state.grants.filter((g) => g.status === "pending");
+  const pending = state.grants
+    .filter((g) => g.status === "pending")
+    .sort((a, b) => (a.grantId === state.highlightGrantId ? -1 : b.grantId === state.highlightGrantId ? 1 : 0));
   const others = state.grants.filter((g) => g.status !== "pending");
   const hasPasskey = (state.auth?.passkeyCount ?? 0) > 0;
 
@@ -488,6 +505,103 @@ function renderSecretsTab(): string {
                     <td class="mono">${esc(s.maskedValue)}</td>
                     <td class="mono" style="font-size:11px;">${esc(state.auth?.publicUrl)}/proxy/${esc(s.providerId)}</td>
                     <td><button class="btn danger sm" data-del-secret="${esc(s.providerId)}">Delete</button></td>
+                  </tr>
+                `,
+                  )
+                  .join("")}
+              </tbody>
+            </table>`
+      }
+    </div>
+  `;
+}
+
+function renderNotificationsTab(): string {
+  const providerLabels: Record<NotificationChannel["provider"], string> = {
+    feishu: "飞书 / Lark",
+    wecom: "企业微信 (WeCom)",
+    dingtalk: "钉钉 (DingTalk)",
+    slack: "Slack",
+    webhook: "Generic Webhook",
+  };
+
+  return `
+    <div class="card">
+      <h2 style="font-size:15px;margin:0 0 8px;">Add IM Approval Card Channel (飞书 / 企业微信 / 钉钉 / Slack)</h2>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 14px;">
+        Push rich approval cards directly into your team chat with a 1-click deep link straight to desktop Touch ID / Passkey signing.
+        Webhook URLs &amp; HMAC signing secrets are stored AES-256-GCM encrypted. Domestic CN bots connect directly without overseas proxy.
+      </p>
+      <form id="form-notify">
+        <div class="form-grid">
+          <label class="field">
+            <span>Platform</span>
+            <select id="ntf-provider">
+              <option value="feishu">飞书 / Lark (Interactive Card + HMAC Sign)</option>
+              <option value="wecom">企业微信 WeCom (Template Card)</option>
+              <option value="dingtalk">钉钉 DingTalk (ActionCard + HMAC Sign)</option>
+              <option value="slack">Slack (Block Kit Card)</option>
+              <option value="webhook">Custom Enterprise Webhook (Signed JSON)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Channel Name</span>
+            <input id="ntf-name" placeholder="e.g. 研发审批群 / SRE 生产发布群" required />
+          </label>
+          <label class="field">
+            <span>Webhook URL (write-only, encrypted)</span>
+            <input id="ntf-url" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." required />
+          </label>
+          <label class="field">
+            <span>Signing Secret (optional, for Feishu / DingTalk / Webhook)</span>
+            <input id="ntf-secret" type="password" placeholder="SEC... or Feishu sign secret" />
+          </label>
+          <label class="field">
+            <span>Minimum Risk Level</span>
+            <select id="ntf-risk">
+              <option value="low">All requests (Low + Medium + High)</option>
+              <option value="medium">Medium &amp; High risk only</option>
+              <option value="high">High risk &amp; CI Prod Deploys only</option>
+            </select>
+          </label>
+        </div>
+        <div style="margin-top:12px;font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;">
+          <label><input type="checkbox" name="ntf-ev" value="grant.created" checked /> New Approval Requests</label>
+          <label><input type="checkbox" name="ntf-ev" value="grant.approved" checked /> Approved Receipts</label>
+          <label><input type="checkbox" name="ntf-ev" value="grant.rejected" checked /> Rejected Receipts</label>
+          <label><input type="checkbox" name="ntf-ev" value="grant.revoked" checked /> Revocations</label>
+          <label><input type="checkbox" name="ntf-ev" value="env.revoked" checked /> Env Kills</label>
+          <label><input type="checkbox" name="ntf-ev" value="proxy.budget_exceeded" checked /> Budget Cutoff (402)</label>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn primary">Encrypt &amp; Save IM Channel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card" style="overflow-x:auto;">
+      <h2 style="font-size:15px;margin:0 0 12px;">Configured IM Channels (${state.notifications.length})</h2>
+      ${
+        state.notifications.length === 0
+          ? `<div class="empty">No IM channels configured yet. Add Feishu, WeCom, DingTalk, or Slack above to receive interactive approval cards.</div>`
+          : `<table>
+              <thead>
+                <tr><th>Name</th><th>Platform</th><th>Masked Webhook</th><th>Risk Filter</th><th>Signing</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                ${state.notifications
+                  .map(
+                    (c) => `
+                  <tr>
+                    <td><strong>${esc(c.name)}</strong></td>
+                    <td><span class="chip">${esc(providerLabels[c.provider])}</span></td>
+                    <td class="mono" style="font-size:11px;">${esc(c.maskedWebhookUrl)}</td>
+                    <td><span class="risk ${c.minRiskLevel}">${esc(c.minRiskLevel)}+</span></td>
+                    <td class="mono" style="font-size:12px;">${c.hasSecret ? "HMAC-SHA256" : "None"}</td>
+                    <td>
+                      <button class="btn accent sm" data-test-ntf="${esc(c.id)}">Send Test Card</button>
+                      <button class="btn danger sm" data-del-ntf="${esc(c.id)}">Delete</button>
+                    </td>
                   </tr>
                 `,
                   )
@@ -679,13 +793,15 @@ function render() {
       ? renderGrantsTab()
       : state.tab === "secrets"
         ? renderSecretsTab()
-        : state.tab === "oidc"
-          ? renderOidcTab()
-          : state.tab === "passkeys"
-            ? renderPasskeysTab()
-            : state.tab === "audit"
-              ? renderAuditTab()
-              : renderConnectTab();
+        : state.tab === "notifications"
+          ? renderNotificationsTab()
+          : state.tab === "oidc"
+            ? renderOidcTab()
+            : state.tab === "passkeys"
+              ? renderPasskeysTab()
+              : state.tab === "audit"
+                ? renderAuditTab()
+                : renderConnectTab();
 
   root.innerHTML = `
     <div class="shell">
@@ -736,6 +852,7 @@ function render() {
       <nav class="tabs">
         <button class="${state.tab === "grants" ? "active" : ""}" data-tab="grants">Approvals &amp; Grants${pendingCount > 0 ? ` (${pendingCount})` : ""}</button>
         <button class="${state.tab === "secrets" ? "active" : ""}" data-tab="secrets">Secrets Vault</button>
+        <button class="${state.tab === "notifications" ? "active" : ""}" data-tab="notifications">IM Cards (${state.notifications.length})</button>
         <button class="${state.tab === "oidc" ? "active" : ""}" data-tab="oidc">CI / OIDC</button>
         <button class="${state.tab === "passkeys" ? "active" : ""}" data-tab="passkeys">Passkeys (${state.passkeys.length})</button>
         <button class="${state.tab === "audit" ? "active" : ""}" data-tab="audit">Audit Log</button>
@@ -823,6 +940,46 @@ function bindEvents() {
     b.addEventListener("click", async () => {
       await api(`/v1/admin/secrets/${encodeURIComponent(b.dataset.delSecret!)}`, { method: "DELETE" });
       showToast(`Deleted secret ${b.dataset.delSecret}`);
+      await loadAll();
+    });
+  });
+
+  document.getElementById("form-notify")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const provider = (document.getElementById("ntf-provider") as HTMLSelectElement).value;
+    const name = (document.getElementById("ntf-name") as HTMLInputElement).value.trim();
+    const webhookUrl = (document.getElementById("ntf-url") as HTMLInputElement).value.trim();
+    const secret = (document.getElementById("ntf-secret") as HTMLInputElement).value.trim() || null;
+    const minRiskLevel = (document.getElementById("ntf-risk") as HTMLSelectElement).value;
+    const events = [...document.querySelectorAll<HTMLInputElement>('input[name="ntf-ev"]:checked')].map((el) => el.value);
+    try {
+      await api("/v1/admin/notifications", {
+        method: "POST",
+        body: JSON.stringify({ provider, name, webhookUrl, secret, minRiskLevel, events }),
+      });
+      showToast(`Saved ${provider} IM channel: ${name}`);
+      await loadAll();
+    } catch (err) {
+      showToast(`Failed: ${(err as Error).message}`);
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-test-ntf]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        await api(`/v1/admin/notifications/${encodeURIComponent(b.dataset.testNtf!)}/test`, { method: "POST" });
+        showToast("Test approval card delivered successfully!");
+      } catch (err) {
+        showToast(`Test card failed: ${(err as Error).message}`);
+      }
+      await loadAll();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-del-ntf]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      await api(`/v1/admin/notifications/${encodeURIComponent(b.dataset.delNtf!)}`, { method: "DELETE" });
+      showToast("Deleted IM channel");
       await loadAll();
     });
   });

@@ -3,6 +3,7 @@ import type { StorageAdapter } from "./storage/index.js";
 import type { GateEventBus } from "./services/events.js";
 import type { RevocationGuard } from "./services/revocation.js";
 import type { SecretVaultService } from "./services/vault.js";
+import type { NotificationDispatcher } from "./services/notifications.js";
 import type { WebAuthnService } from "./auth/webauthn.js";
 import type { AdminAuthService } from "./auth/admin.js";
 
@@ -12,6 +13,7 @@ export interface AppDeps {
   events: GateEventBus;
   revocation: RevocationGuard;
   vault: SecretVaultService;
+  notifications: NotificationDispatcher;
   webauthn: WebAuthnService;
   adminAuth: AdminAuthService;
   /** Optional custom OIDC JWKS fetcher for tests */

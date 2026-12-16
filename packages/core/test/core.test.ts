@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   assessGrantRisk,
+  buildNotificationRequest,
   decryptSecret,
   encryptSecret,
   estimateUsageCostUsd,
@@ -11,7 +12,11 @@ import {
   hashGrantIntent,
   isProxyRequestAuthorized,
   maskSecret,
+  maskWebhookUrl,
+  meetsMinRiskLevel,
+  signDingTalkWebhook,
   signEd25519Jwt,
+  signFeishuWebhook,
   verifyEd25519Jwt,
   type GrantIntent,
   type GrantTokenPayload,
@@ -156,5 +161,64 @@ describe("@hy-agent-gate/core crypto & policy", () => {
     const u2 = extractTokenUsageFromText(anthropicJson);
     assert.deepEqual(u2, { inputTokens: 2000, outputTokens: 1000 });
     assert.ok(estimateUsageCostUsd("anthropic", u2) > 0);
+  });
+
+  it("builds signed Feishu, WeCom, DingTalk, Slack, and generic webhook approval cards", () => {
+    const baseInput = {
+      eventType: "grant.created" as const,
+      publicUrl: "https://gate.example.com",
+      timestamp: "2026-12-16T04:00:00.000Z",
+      grantId: "gr_abc123",
+      checkCode: "K7M-4PQ",
+      agentName: "claude-code",
+      environmentId: "sandbox-01",
+      mode: "sandbox",
+      providers: ["cloudflare"],
+      scopes: ["cloudflare:workers:deploy"],
+      reason: "Deploy production worker",
+      riskLevel: "high" as const,
+      riskReasons: ["CI/CD deployment token request"],
+      ttlSeconds: 1800,
+      maxUsd: 2,
+      requestHash: "deadbeef1234567890abcdef",
+    };
+
+    const feishu = buildNotificationRequest("feishu", "https://open.feishu.cn/open-apis/bot/v2/hook/secret-token-9999", baseInput, {
+      secret: "feishu-sign-secret",
+      nowMs: 1700000000000,
+    });
+    assert.equal(feishu.domestic, true);
+    assert.equal(feishu.body.msg_type, "interactive");
+    assert.equal(feishu.body.timestamp, "1700000000");
+    assert.equal(feishu.body.sign, signFeishuWebhook("1700000000", "feishu-sign-secret"));
+    assert.equal((feishu.body.card as { header: { template: string } }).header.template, "red");
+
+    const wecom = buildNotificationRequest("wecom", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc9999", baseInput);
+    assert.equal(wecom.domestic, true);
+    assert.equal(wecom.body.msgtype, "template_card");
+    assert.match(JSON.stringify(wecom.body), /https:\/\/gate\.example\.com\/\?approve=gr_abc123/);
+
+    const ding = buildNotificationRequest("dingtalk", "https://oapi.dingtalk.com/robot/send?access_token=tok9999", baseInput, {
+      secret: "SECdingtalksecret",
+      nowMs: 1700000000123,
+    });
+    assert.equal(ding.domestic, true);
+    assert.equal(ding.body.msgtype, "actionCard");
+    assert.ok(ding.url.includes("timestamp=1700000000123"));
+    assert.ok(ding.url.includes(`sign=${encodeURIComponent(signDingTalkWebhook("1700000000123", "SECdingtalksecret"))}`));
+
+    const slack = buildNotificationRequest("slack", "https://hooks.slack.com/services/T0/B0/XXX", baseInput);
+    assert.equal(slack.domestic, false);
+    assert.match(JSON.stringify(slack.body), /Approve with Touch ID \/ Passkey/);
+
+    const generic = buildNotificationRequest("webhook", "https://oa.corp.internal/hook", baseInput, {
+      secret: "corp-hmac-key",
+      nowMs: 1700000000000,
+    });
+    assert.match(generic.headers["X-Hy-Agent-Gate-Signature"], /^sha256=[a-f0-9]{64}$/);
+
+    assert.equal(maskWebhookUrl("https://open.feishu.cn/open-apis/bot/v2/hook/abc123xyz"), "https://open.feishu.cn/••••3xyz");
+    assert.equal(meetsMinRiskLevel("low", "high"), false);
+    assert.equal(meetsMinRiskLevel("high", "medium"), true);
   });
 });

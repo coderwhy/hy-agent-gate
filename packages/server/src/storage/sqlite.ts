@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type {
   AuditLogRecord,
   GrantRecord,
+  NotificationChannelRecord,
   OidcPolicyRecord,
   PasskeyRecord,
   SecretRecord,
@@ -100,6 +101,21 @@ export class SqliteStorage implements StorageAdapter {
         require_human_approval INTEGER NOT NULL DEFAULT 1,
         enabled INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS notification_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        encrypted_webhook_url TEXT NOT NULL,
+        masked_webhook_url TEXT NOT NULL,
+        encrypted_secret TEXT,
+        has_secret INTEGER NOT NULL DEFAULT 0,
+        events_json TEXT NOT NULL,
+        min_risk_level TEXT NOT NULL DEFAULT 'low',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS audit_logs (
@@ -444,6 +460,67 @@ export class SqliteStorage implements StorageAdapter {
 
   async deleteOidcPolicy(id: string): Promise<boolean> {
     const info = this.db.prepare("DELETE FROM oidc_policies WHERE id = ?").run(id);
+    return Number(info.changes) > 0;
+  }
+
+  private rowToNotificationChannel(row: Record<string, unknown>): NotificationChannelRecord {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      provider: row.provider as NotificationChannelRecord["provider"],
+      encryptedWebhookUrl: String(row.encrypted_webhook_url),
+      maskedWebhookUrl: String(row.masked_webhook_url),
+      encryptedSecret: row.encrypted_secret ? String(row.encrypted_secret) : null,
+      hasSecret: Number(row.has_secret) === 1,
+      events: JSON.parse(String(row.events_json)),
+      minRiskLevel: row.min_risk_level as NotificationChannelRecord["minRiskLevel"],
+      enabled: Number(row.enabled) === 1,
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  async upsertNotificationChannel(c: NotificationChannelRecord): Promise<void> {
+    this.db
+      .prepare(`
+        INSERT OR REPLACE INTO notification_channels (
+          id, name, provider, encrypted_webhook_url, masked_webhook_url,
+          encrypted_secret, has_secret, events_json, min_risk_level, enabled,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        c.id,
+        c.name,
+        c.provider,
+        c.encryptedWebhookUrl,
+        c.maskedWebhookUrl,
+        c.encryptedSecret,
+        c.hasSecret ? 1 : 0,
+        JSON.stringify(c.events),
+        c.minRiskLevel,
+        c.enabled ? 1 : 0,
+        c.createdAt,
+        c.updatedAt,
+      );
+  }
+
+  async getNotificationChannel(id: string): Promise<NotificationChannelRecord | null> {
+    const row = this.db.prepare("SELECT * FROM notification_channels WHERE id = ?").get(id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? this.rowToNotificationChannel(row) : null;
+  }
+
+  async listNotificationChannels(): Promise<NotificationChannelRecord[]> {
+    const rows = this.db
+      .prepare("SELECT * FROM notification_channels ORDER BY created_at DESC")
+      .all() as Record<string, unknown>[];
+    return rows.map((r) => this.rowToNotificationChannel(r));
+  }
+
+  async deleteNotificationChannel(id: string): Promise<boolean> {
+    const info = this.db.prepare("DELETE FROM notification_channels WHERE id = ?").run(id);
     return Number(info.changes) > 0;
   }
 

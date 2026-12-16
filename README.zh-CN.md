@@ -16,7 +16,8 @@
    * **模式 A（第一方云环境）**：内置 Streamable HTTP **MCP Server（`/mcp`）** 与一键云启动脚本（`/bootstrap.sh`），直接接入 Claude Projects / Codex Cloud / Cursor / Gemini CLI。
    * **模式 B（自托管云沙箱）**：零依赖 CLI（`hy-agent-gate run -- <cmd>`）为 Docker / Daytona / E2B 沙箱注入内存临时凭证，进程退出自动吊销。
    * **模式 C（CI/CD OIDC 审批发版）**：GitHub Actions / GitLab CI 无需存放任何常驻部署密钥，通过 OIDC JWT 向 `/v1/ci/token` 换取人工批准的一次性部署凭证。
-6. **硬预算熔断 + Fail-Closed 安全保护**：零延迟 SSE 流式透传并实时统计 Token/美元花费，超额直接返回 `402` 熔断；支持一键吊销单个 Grant 或直接击杀整个沙箱环境（`env_id`）；吊销列表失联超时自动进入 **Fail-Closed（`503` 全部拒绝）**。
+6. **企业 IM 审批卡片联动（飞书 / 企业微信 / 钉钉 / Slack）**：内置加密 Webhook 推送与官方 HMAC-SHA256 签名（详见 [docs/notifications-im.md](./docs/notifications-im.md)），支持按风险等级分群路由，在 IM 群里点一下审批按钮直接跳转桌面端 Touch ID 签批，无需时刻盯着 Web 后台。
+7. **硬预算熔断 + Fail-Closed 安全保护**：零延迟 SSE 流式透传并实时统计 Token/美元花费，超额直接返回 `402` 熔断；支持一键吊销单个 Grant 或直接击杀整个沙箱环境（`env_id`）；吊销列表失联超时自动进入 **Fail-Closed（`503` 全部拒绝）**。
 
 ---
 

@@ -146,3 +146,43 @@ export interface AuditLogRecord {
   outputTokens: number | null;
   detail: Record<string, unknown>;
 }
+
+export type NotificationProvider = "feishu" | "wecom" | "dingtalk" | "slack" | "webhook";
+
+export type NotificationEventType =
+  | "grant.created"
+  | "grant.approved"
+  | "grant.rejected"
+  | "grant.revoked"
+  | "env.revoked"
+  | "proxy.budget_exceeded"
+  | "test";
+
+export interface NotificationChannelRecord {
+  id: string;
+  name: string;
+  provider: NotificationProvider;
+  encryptedWebhookUrl: string;
+  maskedWebhookUrl: string;
+  encryptedSecret: string | null;
+  hasSecret: boolean;
+  events: NotificationEventType[];
+  minRiskLevel: RiskLevel;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotificationChannelSummary {
+  id: string;
+  name: string;
+  provider: NotificationProvider;
+  maskedWebhookUrl: string;
+  hasSecret: boolean;
+  events: NotificationEventType[];
+  minRiskLevel: RiskLevel;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+

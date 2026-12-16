@@ -21,6 +21,7 @@ When you move software development into cloud coding environments, putting long-
   - **Mode B (Self-hosted sandboxes)**: Wrap Docker / Daytona / E2B / Fly.io runs with `hy-agent-gate run --providers ... -- <cmd>` (auto-revokes token on exit).
   - **Mode C (CI/CD OIDC)**: GitHub Actions / GitLab CI exchange OIDC JWTs at `/v1/ci/token` for Passkey-approved short-lived deploy tokens—zero stored CI deploy secrets.
 - **Enterprise & China network friendly**: Built-in support for global + domestic China LLM providers (`OpenAI`, `Anthropic`, `Gemini`, `DeepSeek`, `Alibaba DashScope/Qwen`, `Volcengine Ark`, `Moonshot/Kimi`, `Zhipu GLM`, `OpenRouter`, `Cloudflare`, `GitHub`, plus arbitrary custom HTTP APIs) with smart `UPSTREAM_HTTPS_PROXY` routing (domestic APIs go direct automatically).
+- **Enterprise IM approval cards (Feishu / WeCom / DingTalk / Slack)**: Push rich risk-colored approval cards and `402` budget cutoff alerts directly to your team chat with HMAC-SHA256 signing and risk-level routing (see [docs/notifications-im.md](./docs/notifications-im.md)). One click jumps directly to desktop Touch ID / Passkey signing.
 - **Hard FinOps budget caps & Fail-Closed revocation**: Real-time SSE streaming pass-through with token/USD accounting (`402` cutoff on cap), 1-click grant or entire-environment kill, and **Fail-Closed (`503`)** if revocation storage becomes stale.
 - **Open-standard aligned**: Exports `/.well-known/jwks.json` (EdDSA) and structures JWT claims cleanly alongside OAuth `jwt-bearer` / IETF Workload Authorization Grant (WAG) patterns.
 

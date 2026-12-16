@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import type {
   AuditLogRecord,
   GrantRecord,
+  NotificationChannelRecord,
   OidcPolicyRecord,
   PasskeyRecord,
   SecretRecord,
@@ -92,6 +93,21 @@ export class PostgresStorage implements StorageAdapter {
         require_human_approval BOOLEAN NOT NULL DEFAULT TRUE,
         enabled BOOLEAN NOT NULL DEFAULT TRUE,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS notification_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        encrypted_webhook_url TEXT NOT NULL,
+        masked_webhook_url TEXT NOT NULL,
+        encrypted_secret TEXT,
+        has_secret BOOLEAN NOT NULL DEFAULT FALSE,
+        events_json TEXT NOT NULL,
+        min_risk_level TEXT NOT NULL DEFAULT 'low',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS audit_logs (
@@ -387,6 +403,60 @@ export class PostgresStorage implements StorageAdapter {
 
   async deleteOidcPolicy(id: string): Promise<boolean> {
     const res = await this.pool.query("DELETE FROM oidc_policies WHERE id = $1", [id]);
+    return (res.rowCount ?? 0) > 0;
+  }
+
+  private rowToNotificationChannel(row: Record<string, unknown>): NotificationChannelRecord {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      provider: row.provider as NotificationChannelRecord["provider"],
+      encryptedWebhookUrl: String(row.encrypted_webhook_url),
+      maskedWebhookUrl: String(row.masked_webhook_url),
+      encryptedSecret: row.encrypted_secret ? String(row.encrypted_secret) : null,
+      hasSecret: Boolean(row.has_secret),
+      events: JSON.parse(String(row.events_json)),
+      minRiskLevel: row.min_risk_level as NotificationChannelRecord["minRiskLevel"],
+      enabled: Boolean(row.enabled),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  async upsertNotificationChannel(c: NotificationChannelRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO notification_channels (
+        id, name, provider, encrypted_webhook_url, masked_webhook_url,
+        encrypted_secret, has_secret, events_json, min_risk_level, enabled,
+        created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      ON CONFLICT(id) DO UPDATE SET
+        name=excluded.name, provider=excluded.provider,
+        encrypted_webhook_url=excluded.encrypted_webhook_url,
+        masked_webhook_url=excluded.masked_webhook_url,
+        encrypted_secret=excluded.encrypted_secret, has_secret=excluded.has_secret,
+        events_json=excluded.events_json, min_risk_level=excluded.min_risk_level,
+        enabled=excluded.enabled, updated_at=excluded.updated_at`,
+      [
+        c.id, c.name, c.provider, c.encryptedWebhookUrl, c.maskedWebhookUrl,
+        c.encryptedSecret, c.hasSecret, JSON.stringify(c.events),
+        c.minRiskLevel, c.enabled, c.createdAt, c.updatedAt,
+      ],
+    );
+  }
+
+  async getNotificationChannel(id: string): Promise<NotificationChannelRecord | null> {
+    const res = await this.pool.query("SELECT * FROM notification_channels WHERE id = $1", [id]);
+    return res.rows[0] ? this.rowToNotificationChannel(res.rows[0]) : null;
+  }
+
+  async listNotificationChannels(): Promise<NotificationChannelRecord[]> {
+    const res = await this.pool.query("SELECT * FROM notification_channels ORDER BY created_at DESC");
+    return res.rows.map((r) => this.rowToNotificationChannel(r));
+  }
+
+  async deleteNotificationChannel(id: string): Promise<boolean> {
+    const res = await this.pool.query("DELETE FROM notification_channels WHERE id = $1", [id]);
     return (res.rowCount ?? 0) > 0;
   }
 

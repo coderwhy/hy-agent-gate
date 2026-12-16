@@ -9,6 +9,7 @@ import { createStorage } from "../src/storage/index.js";
 import { GateEventBus } from "../src/services/events.js";
 import { RevocationGuard } from "../src/services/revocation.js";
 import { SecretVaultService } from "../src/services/vault.js";
+import { NotificationDispatcher } from "../src/services/notifications.js";
 import { WebAuthnService } from "../src/auth/webauthn.js";
 import { AdminAuthService } from "../src/auth/admin.js";
 import { createApp } from "../src/app.js";
@@ -23,7 +24,9 @@ describe("hy-agent-gate end-to-end integration", () => {
   let gateUrl: string;
   let adminToken: string;
   let revocationGuard: RevocationGuard;
+  let notificationDispatcher: NotificationDispatcher;
   let storage: ReturnType<typeof createStorage>;
+  const receivedNotifications: Array<{ path: string; query: string; body: Record<string, unknown> }> = [];
 
   // Mock OIDC RSA keypair simulating GitHub Actions
   const oidcKeys = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -43,10 +46,27 @@ describe("hy-agent-gate end-to-end integration", () => {
   }
 
   before(async () => {
-    // 1. Start mock upstream API server (simulates OpenAI SSE & Cloudflare API)
+    // 1. Start mock upstream API server (simulates OpenAI SSE, Cloudflare API, and IM webhook receivers)
     mockUpstream = http.createServer((req, res) => {
       lastUpstreamAuthHeader = String(req.headers["authorization"] || req.headers["x-api-key"] || "");
       lastUpstreamPath = req.url || "";
+
+      if (req.url?.startsWith("/im/")) {
+        const chunks: Buffer[] = [];
+        req.on("data", (c) => chunks.push(Buffer.from(c)));
+        req.on("end", () => {
+          const parsedUrl = new URL(req.url!, "http://127.0.0.1");
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
+          receivedNotifications.push({ path: parsedUrl.pathname, query: parsedUrl.search, body });
+          res.writeHead(200, { "Content-Type": "application/json" });
+          if (parsedUrl.pathname === "/im/dingtalk-fail") {
+            res.end(JSON.stringify({ errcode: 310000, errmsg: "sign not match" }));
+            return;
+          }
+          res.end(JSON.stringify({ errcode: 0, errmsg: "ok", code: 0 }));
+        });
+        return;
+      }
 
       if (req.url?.includes("/stream")) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -98,6 +118,8 @@ describe("hy-agent-gate end-to-end integration", () => {
     await revocationGuard.syncNow();
 
     const vault = new SecretVaultService(storage, config.masterKey);
+    notificationDispatcher = new NotificationDispatcher(config, storage, events);
+    notificationDispatcher.start();
     const webauthn = new WebAuthnService(config, storage);
     const adminAuth = new AdminAuthService(config);
 
@@ -107,6 +129,7 @@ describe("hy-agent-gate end-to-end integration", () => {
       events,
       revocation: revocationGuard,
       vault,
+      notifications: notificationDispatcher,
       webauthn,
       adminAuth,
       oidcFetchJwks: async () => [oidcPubJwk],
@@ -117,6 +140,7 @@ describe("hy-agent-gate end-to-end integration", () => {
   });
 
   after(async () => {
+    notificationDispatcher.stop();
     revocationGuard.stop();
     gateServer.close();
     await storage.close();
@@ -386,5 +410,122 @@ describe("hy-agent-gate end-to-end integration", () => {
     const reqJson = (await mcpReq.json()) as { result: { structuredContent: { grantId: string; status: string } } };
     assert.equal(reqJson.result.structuredContent.status, "pending");
     assert.ok(reqJson.result.structuredContent.grantId.startsWith("gr_"));
+  });
+
+  it("dispatches signed Feishu/WeCom/DingTalk/Slack approval cards with risk routing and test-card validation", async () => {
+    receivedNotifications.length = 0;
+
+    // 1. Register Feishu (all risks) + DingTalk (high risk only, signed) + Slack (all risks) + failing DingTalk bot
+    const addChannel = async (payload: Record<string, unknown>) => {
+      const r = await fetch(`${gateUrl}/v1/admin/notifications`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(r.status, 201);
+      return (await r.json()) as { channel: { id: string; maskedWebhookUrl: string; hasSecret: boolean } };
+    };
+
+    const feishuCh = await addChannel({
+      name: "Dev Feishu Group",
+      provider: "feishu",
+      webhookUrl: `${upstreamUrl}/im/feishu?token=secret1234`,
+      secret: "feishu-hmac-secret",
+      minRiskLevel: "low",
+    });
+    assert.ok(feishuCh.channel.maskedWebhookUrl.includes("••••"));
+    assert.equal(feishuCh.channel.hasSecret, true);
+
+    const dingHighCh = await addChannel({
+      name: "SRE DingTalk High-Risk",
+      provider: "dingtalk",
+      webhookUrl: `${upstreamUrl}/im/dingtalk?access_token=ding9876`,
+      secret: "SECtestsecret",
+      minRiskLevel: "high",
+    });
+
+    await addChannel({
+      name: "Team WeCom",
+      provider: "wecom",
+      webhookUrl: `${upstreamUrl}/im/wecom?key=wc5555`,
+      minRiskLevel: "low",
+    });
+
+    const badDingCh = await addChannel({
+      name: "Broken DingTalk",
+      provider: "dingtalk",
+      webhookUrl: `${upstreamUrl}/im/dingtalk-fail`,
+      minRiskLevel: "high",
+      enabled: false,
+    });
+
+    // 2. Test card endpoint succeeds on healthy Feishu & surfaces domestic JSON errcode as 502 on broken DingTalk
+    const testOk = await fetch(`${gateUrl}/v1/admin/notifications/${feishuCh.channel.id}/test`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(testOk.status, 200);
+
+    const testBad = await fetch(`${gateUrl}/v1/admin/notifications/${badDingCh.channel.id}/test`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(testBad.status, 502);
+
+    receivedNotifications.length = 0;
+
+    // 3. Low-risk DeepSeek grant -> hits Feishu & WeCom, filtered OUT from high-risk-only DingTalk
+    const lowRes = await fetch(`${gateUrl}/v1/grants`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agentName: "codex-cloud",
+        providers: ["deepseek"],
+        reason: "Unit test generation",
+        maxUsd: 2,
+        ttlSeconds: 3600,
+      }),
+    });
+    assert.equal(lowRes.status, 201);
+    const lowGrant = (await lowRes.json()) as { grantId: string };
+    await new Promise((r) => setTimeout(r, 120));
+
+    assert.ok(receivedNotifications.some((n) => n.path === "/im/feishu" && JSON.stringify(n.body).includes(lowGrant.grantId)));
+    assert.ok(receivedNotifications.some((n) => n.path === "/im/wecom" && n.body.msgtype === "template_card"));
+    assert.equal(receivedNotifications.some((n) => n.path === "/im/dingtalk"), false);
+
+    receivedNotifications.length = 0;
+
+    // 4. High-risk Cloudflare deploy grant -> hits ALL including signed DingTalk with timestamp & sign!
+    const highRes = await fetch(`${gateUrl}/v1/grants`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agentName: "claude-projects",
+        providers: ["cloudflare"],
+        scopes: ["cloudflare:workers:deploy"],
+        reason: "Production worker rollout",
+        maxUsd: 1,
+        ttlSeconds: 1800,
+      }),
+    });
+    assert.equal(highRes.status, 201);
+    await new Promise((r) => setTimeout(r, 120));
+
+    const dingMsg = receivedNotifications.find((n) => n.path === "/im/dingtalk");
+    assert.ok(dingMsg, "High-risk grant must trigger high-risk DingTalk channel");
+    assert.match(dingMsg.query, /timestamp=\d+&sign=/);
+    assert.equal(dingMsg.body.msgtype, "actionCard");
+
+    const feishuMsg = receivedNotifications.find((n) => n.path === "/im/feishu");
+    assert.ok(feishuMsg);
+    assert.ok(typeof feishuMsg.body.sign === "string" && feishuMsg.body.sign.length > 10);
+
+    // Cleanup channel delete endpoint
+    const delRes = await fetch(`${gateUrl}/v1/admin/notifications/${dingHighCh.channel.id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(delRes.status, 200);
   });
 });
